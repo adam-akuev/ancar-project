@@ -1,0 +1,7 @@
+node_modules
+dist
+# копируется из node_modules при dev/build
+public/pyodide
+.env
+.env.local
+*.log

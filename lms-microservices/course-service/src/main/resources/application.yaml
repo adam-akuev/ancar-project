@@ -1,0 +1,52 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: course-service
+  datasource:
+    url: jdbc:postgresql://lms-postgres:5432/lms_course_db
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://discovery-server:8761/eureka
+
+# ИИ-наставник: любой OpenAI-совместимый API. Без api-key выключен — подсказки даёт преподаватель.
+app:
+  llm:
+    base-url: ${LLM_BASE_URL:https://openrouter.ai/api/v1}
+    api-key: ${LLM_API_KEY:}
+    # через запятую: если модель недоступна или упёрлась в лимит, берём следующую
+    models: ${LLM_MODELS:nvidia/nemotron-3.5-lightning:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free}
+    timeout-ms: ${LLM_TIMEOUT_MS:20000}
+    # подсказок ИИ на ученика в день (кэшированные не считаются)
+    daily-limit: ${LLM_DAILY_LIMIT:20}
+
+jwt:
+  secret: ${JWT_SECRET}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus, tracing
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_URL:http://localhost:9411/api/v2/spans}
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"

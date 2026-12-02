@@ -1,0 +1,310 @@
+services:
+  discovery-server:
+    build:
+      context: .
+      dockerfile: discovery-server/Dockerfile
+    image: discovery-server:latest
+    container_name: discovery-server
+    restart: unless-stopped
+    environment:
+      # Компактная JVM: стек из 6 Spring-сервисов должен влезать в ~4 ГБ Docker VM (иначе swap и OOM-kill)
+      - JAVA_TOOL_OPTIONS=-Xmx256m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Xss512k -XX:+UseSerialGC
+    networks:
+      - lms-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:8761/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  api-gateway:
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    image: api-gateway:latest
+    container_name: api-gateway
+    restart: unless-stopped
+    environment:
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka/
+      # Компактная JVM: стек из 6 Spring-сервисов должен влезать в ~4 ГБ Docker VM (иначе swap и OOM-kill)
+      - JAVA_TOOL_OPTIONS=-Xmx256m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Xss512k -XX:+UseSerialGC
+      - JWT_SECRET=${JWT_SECRET}
+      # Трассировка → Zipkin (http://localhost:9411), все запросы
+      - MANAGEMENT_TRACING_ENABLED=true
+      - MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0
+      - MANAGEMENT_ZIPKIN_TRACING_ENDPOINT=http://zipkin:9411/api/v2/spans
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+    networks:
+      - lms-network
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    image: auth-service:latest
+    container_name: auth-service
+    restart: unless-stopped
+    environment:
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka/
+      # Компактная JVM: стек из 6 Spring-сервисов должен влезать в ~4 ГБ Docker VM (иначе swap и OOM-kill)
+      - JAVA_TOOL_OPTIONS=-Xmx256m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Xss512k -XX:+UseSerialGC
+      - JWT_SECRET=${JWT_SECRET}
+      # Трассировка → Zipkin (http://localhost:9411), все запросы
+      - MANAGEMENT_TRACING_ENABLED=true
+      - MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0
+      - MANAGEMENT_ZIPKIN_TRACING_ENDPOINT=http://zipkin:9411/api/v2/spans
+      - SPRING_RABBITMQ_HOST=lms-rabbitmq
+      - SPRING_RABBITMQ_PORT=5672
+      - SPRING_RABBITMQ_USERNAME=${RABBITMQ_USER}
+      - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      lms-db:
+        condition: service_healthy
+    networks:
+      - lms-network
+
+  course-service:
+    build:
+      context: .
+      dockerfile: course-service/Dockerfile
+    image: course-service:latest
+    container_name: course-service
+    restart: unless-stopped
+    environment:
+      # Лимит времени на один тест при проверке Java-решений (app.runner.test-timeout-ms)
+      - APP_RUNNER_TESTTIMEOUTMS=${RUNNER_TEST_TIMEOUT_MS}
+      # ИИ-наставник (OpenAI-совместимый API). Пустой LLM_API_KEY — подсказки только от преподавателя
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://openrouter.ai/api/v1}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODELS=${LLM_MODELS:-nvidia/nemotron-3.5-lightning:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free}
+      - LLM_DAILY_LIMIT=${LLM_DAILY_LIMIT:-20}
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka/
+      # Компактная JVM: стек из 6 Spring-сервисов должен влезать в ~4 ГБ Docker VM (иначе swap и OOM-kill)
+      - JAVA_TOOL_OPTIONS=-Xmx256m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Xss512k -XX:+UseSerialGC
+      - JWT_SECRET=${JWT_SECRET}
+      # Трассировка → Zipkin (http://localhost:9411), все запросы
+      - MANAGEMENT_TRACING_ENABLED=true
+      - MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0
+      - MANAGEMENT_ZIPKIN_TRACING_ENDPOINT=http://zipkin:9411/api/v2/spans
+      - SPRING_RABBITMQ_HOST=lms-rabbitmq
+      - SPRING_RABBITMQ_PORT=5672
+      - SPRING_RABBITMQ_USERNAME=${RABBITMQ_USER}
+      - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      lms-db:
+        condition: service_healthy
+    networks:
+      - lms-network
+
+  student-service:
+    build:
+      context: .
+      dockerfile: student-service/Dockerfile
+    image: student-service:latest
+    container_name: student-service
+    restart: unless-stopped
+    environment:
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka/
+      # Компактная JVM: стек из 6 Spring-сервисов должен влезать в ~4 ГБ Docker VM (иначе swap и OOM-kill)
+      - JAVA_TOOL_OPTIONS=-Xmx256m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Xss512k -XX:+UseSerialGC
+      - JWT_SECRET=${JWT_SECRET}
+      # Трассировка → Zipkin (http://localhost:9411), все запросы
+      - MANAGEMENT_TRACING_ENABLED=true
+      - MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0
+      - MANAGEMENT_ZIPKIN_TRACING_ENDPOINT=http://zipkin:9411/api/v2/spans
+      - SPRING_RABBITMQ_HOST=lms-rabbitmq
+      - SPRING_RABBITMQ_PORT=5672
+      - SPRING_RABBITMQ_USERNAME=${RABBITMQ_USER}
+      - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      lms-db:
+        condition: service_healthy
+    networks:
+      - lms-network
+
+  teacher-service:
+    build:
+      context: .
+      dockerfile: teacher-service/Dockerfile
+    image: teacher-service:latest
+    container_name: teacher-service
+    restart: unless-stopped
+    environment:
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka/
+      # Компактная JVM: стек из 6 Spring-сервисов должен влезать в ~4 ГБ Docker VM (иначе swap и OOM-kill)
+      - JAVA_TOOL_OPTIONS=-Xmx256m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Xss512k -XX:+UseSerialGC
+      - JWT_SECRET=${JWT_SECRET}
+      # Трассировка → Zipkin (http://localhost:9411), все запросы
+      - MANAGEMENT_TRACING_ENABLED=true
+      - MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0
+      - MANAGEMENT_ZIPKIN_TRACING_ENDPOINT=http://zipkin:9411/api/v2/spans
+      - SPRING_RABBITMQ_HOST=lms-rabbitmq
+      - SPRING_RABBITMQ_PORT=5672
+      - SPRING_RABBITMQ_USERNAME=${RABBITMQ_USER}
+      - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      lms-db:
+        condition: service_healthy
+    networks:
+      - lms-network
+
+  certificate-service:
+    build:
+      context: .
+      dockerfile: certificate-service/Dockerfile
+    image: certificate-service:latest
+    container_name: certificate-service
+    restart: unless-stopped
+    environment:
+      # Ссылка «Проверить подлинность» в PDF
+      - FRONTEND_URL=${FRONTEND_URL}
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://discovery-server:8761/eureka/
+      # Компактная JVM: стек из 6 Spring-сервисов должен влезать в ~4 ГБ Docker VM (иначе swap и OOM-kill)
+      - JAVA_TOOL_OPTIONS=-Xmx256m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Xss512k -XX:+UseSerialGC
+      - JWT_SECRET=${JWT_SECRET}
+      # Трассировка → Zipkin (http://localhost:9411), все запросы
+      - MANAGEMENT_TRACING_ENABLED=true
+      - MANAGEMENT_TRACING_SAMPLING_PROBABILITY=1.0
+      - MANAGEMENT_ZIPKIN_TRACING_ENDPOINT=http://zipkin:9411/api/v2/spans
+      - SPRING_RABBITMQ_HOST=lms-rabbitmq
+      - SPRING_RABBITMQ_PORT=5672
+      - SPRING_RABBITMQ_USERNAME=${RABBITMQ_USER}
+      - SPRING_RABBITMQ_PASSWORD=${RABBITMQ_PASSWORD}
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+      lms-db:
+        condition: service_healthy
+    networks:
+      - lms-network
+
+  lms-db:
+    image: postgres:17-alpine
+    container_name: lms-postgres
+    environment:
+      - POSTGRES_USER=${SPRING_DATASOURCE_USERNAME}
+      - POSTGRES_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      - lms_db_data:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d
+    # Сервисы ждут condition: service_healthy — без healthcheck compose отказывается их запускать
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - lms-network
+
+  rabbitmq:
+    image: rabbitmq:3.7.4-management-alpine
+    container_name: lms-rabbitmq
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD}
+    networks:
+      - lms-network
+
+  proxy:
+    build:
+      # Новый фронт (React + Vite). Все пути API уже начинаются с /api — nginx проксирует их на gateway
+      context: ../lms-web
+    image: lms-proxy:latest
+    container_name: lms-proxy
+    ports:
+      - "${PROXY_PORT}:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - lms-network
+      - public
+
+  # ---------- Наблюдаемость: Zipkin (трассировка), Prometheus (метрики), Grafana (дашборды) ----------
+  # Порты открыты только на этой машине (127.0.0.1): у Prometheus и Zipkin нет авторизации.
+
+  zipkin:
+    image: openzipkin/zipkin-slim:3
+    container_name: lms-zipkin
+    restart: unless-stopped
+    environment:
+      # трассы в памяти — для демо достаточно, после перезапуска пусто
+      - STORAGE_TYPE=mem
+      - JAVA_OPTS=-Xms64m -Xmx160m -XX:+UseSerialGC
+    ports:
+      - "127.0.0.1:${ZIPKIN_PORT:-9411}:9411"
+    networks:
+      - lms-network
+
+  prometheus:
+    image: prom/prometheus:v2.53.2
+    container_name: lms-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    networks:
+      - lms-network
+
+  grafana:
+    image: grafana/grafana-oss:11.2.0
+    container_name: lms-grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+      # дашборды открываются без входа (только просмотр) — удобно на презентации
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/kursor.json
+      - GF_USERS_DEFAULT_LANGUAGE=ru-RU
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      - prometheus
+      - zipkin
+    networks:
+      - lms-network
+
+volumes:
+  lms_db_data:
+  prometheus_data:
+
+networks:
+  lms-network:
+    driver: bridge
+  public:
+    driver: bridge

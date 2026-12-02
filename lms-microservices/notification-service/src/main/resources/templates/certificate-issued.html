@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body style="font-family: Arial, sans-serif; background: #FAF9F6; padding: 40px;">
+<div style="max-width: 480px; margin: 0 auto; background: white; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0;">
+    <h2 style="color: #059669;">🎓 Поздравляем, <span th:text="${studentName}">Студент</span>!</h2>
+    <p style="color: #475569; font-size: 14px; line-height: 1.6;">
+        Вы успешно завершили курс «<span th:text="${courseTitle}">Курс</span>»
+        с результатом <strong th:text="${score}">100</strong>%.
+    </p>
+    <p style="color: #475569; font-size: 12px;">
+        Номер сертификата: <span th:text="${certificateNumber}" style="font-family: monospace;">CERT-XXXX</span>
+    </p>
+    <p style="color: #475569; font-size: 14px; margin-top: 16px;">
+        Скачать сертификат вы можете в разделе «Мои сертификаты» в личном кабинете.
+    </p>
+    <p style="color: #94a3b8; font-size: 12px; margin-top: 32px;">— Команда Lumina LMS</p>
+</div>
+</body>
+</html>

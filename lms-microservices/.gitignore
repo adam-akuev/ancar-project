@@ -1,0 +1,18 @@
+# IDE
+.idea/
+
+# Сборка
+target/
+*.class
+*.jar
+*.war
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Логи
+*.log
+
+# Секреты — только в .env (application.yaml ссылается на них через ${VAR})
+.env

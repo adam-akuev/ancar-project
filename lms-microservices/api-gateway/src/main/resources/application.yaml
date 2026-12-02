@@ -1,0 +1,230 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      discovery:
+        locator:
+          # Выключено: автороуты.
+          # Все нужные маршруты описаны явно ниже.
+          enabled: false
+          lower-case-service-id: true
+      routes:
+        - id: course-service-docs
+          uri: lb://course-service
+          predicates:
+            - Path=/v3/api-docs/courses
+          filters:
+            - RewritePath=/v3/api-docs/courses, /v3/api-docs
+
+        - id: student-service-docs
+          uri: lb://student-service
+          predicates:
+            - Path=/v3/api-docs/students
+          filters:
+            - RewritePath=/v3/api-docs/students, /v3/api-docs
+
+        - id: teacher-service-docs
+          uri: lb://teacher-service
+          predicates:
+            - Path=/v3/api-docs/teachers
+          filters:
+            - RewritePath=/v3/api-docs/teachers, /v3/api-docs
+
+        - id: auth-service-docs
+          uri: lb://auth-service
+          predicates:
+            - Path=/v3/api-docs/auth
+          filters:
+            - RewritePath=/v3/api-docs/auth, /v3/api-docs
+
+        - id: certificate-service-docs
+          uri: lb://certificate-service
+          predicates:
+            - Path=/v3/api-docs/certificate
+          filters:
+            - RewritePath=/v3/api-docs/certificate, /v3/api-docs
+
+        - id: practice-run
+          uri: lb://course-service
+          predicates:
+            - Path=/api/practice/run
+          metadata:
+            response-timeout: 90000
+          filters:
+            - RemoveRequestHeader=Cookie
+            - JwtAuthFilter
+            - name: CircuitBreaker
+              args:
+                name: practice-run
+                fallbackUri: forward:/fallback/course-service
+
+        # Подсказка ИИ-наставника: ответ внешней LLM
+        - id: practice-hint
+          uri: lb://course-service
+          predicates:
+            - Path=/api/practice/lessons/*/hint
+          metadata:
+            response-timeout: 60000
+          filters:
+            - RemoveRequestHeader=Cookie
+            - JwtAuthFilter
+            - name: CircuitBreaker
+              args:
+                name: practice-hint
+                fallbackUri: forward:/fallback/course-service
+
+        - id: course-service
+          uri: lb://course-service
+          predicates:
+            - Path=/api/courses/**, /api/lessons/**, /api/progress/**, /api/review/**, /api/categories/**, /api/practice/**
+          filters:
+            - RemoveRequestHeader=Cookie
+            - JwtAuthFilter
+            - name: CircuitBreaker
+              args:
+                name: course-service
+                fallbackUri: forward:/fallback/course-service
+
+        - id: student-service
+          uri: lb://student-service
+          predicates:
+            - Path=/api/students/**, /api/enrollments/**
+          filters:
+            - RemoveRequestHeader=Cookie
+            - JwtAuthFilter
+            - name: CircuitBreaker
+              args:
+                name: student-service
+                fallbackUri: forward:/fallback/student-service
+
+        - id: teacher-service
+          uri: lb://teacher-service
+          predicates:
+            - Path=/api/teachers/**
+          filters:
+            - RemoveRequestHeader=Cookie
+            - JwtAuthFilter
+            - name: CircuitBreaker
+              args:
+                name: teacher-service
+                fallbackUri: forward:/fallback/teacher-service
+
+        - id: certificate-verify
+          uri: lb://certificate-service
+          predicates:
+            - Method=GET
+            - Path=/api/certificates/verify/**
+          filters:
+            - RemoveRequestHeader=Cookie
+            - name: CircuitBreaker
+              args:
+                name: certificate-service
+                fallbackUri: forward:/fallback/certificate-service
+
+        - id: certificate-service
+          uri: lb://certificate-service
+          predicates:
+            - Path=/api/certificates/**
+          filters:
+            - RemoveRequestHeader=Cookie
+            - JwtAuthFilter
+            - name: CircuitBreaker
+              args:
+                name: certificate-service
+                fallbackUri: forward:/fallback/certificate-service
+
+        - id: auth-service
+          uri: lb://auth-service
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - RemoveRequestHeader=Cookie
+
+      httpclient:
+        connect-timeout: 5000
+        response-timeout: 15s
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    urls:
+      - name: 1. Курсы, Уроки, Категории и Отзывы (Course Service)
+        url: /v3/api-docs/courses
+      - name: 2. Студенты и Зачисления (Student Service)
+        url: /v3/api-docs/students
+      - name: 3. Преподаватели (Teacher Service)
+        url: /v3/api-docs/teachers
+      - name: 4. Авторизация (Auth Service)
+        url: /v3/api-docs/auth
+      - name: 5. Сертификаты (Certificate Service)
+        url: /v3/api-docs/certificate
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://discovery-server:8761/eureka/
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      practice-hint:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10000
+      practice-run:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10000
+      course-service:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10000
+      student-service:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10000
+      teacher-service:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10000
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 15s
+    instances:
+      course-service:
+        timeoutDuration: 15s
+      student-service:
+        timeoutDuration: 15s
+      teacher-service:
+        timeoutDuration: 15s
+      certificate-service:
+        timeoutDuration: 15s
+      practice-run:
+        timeoutDuration: 90s
+      # Подсказка ИИ: внешняя LLM, до 3 запросов по 20 с
+      practice-hint:
+        timeoutDuration: 60s
+
+jwt:
+  secret: ${JWT_SECRET}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus, tracing
+  tracing:
+    sampling:
+      probability: 1.0
+  zipkin:
+    tracing:
+      endpoint: ${ZIPKIN_URL:http://localhost:9411/api/v2/spans}
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"
